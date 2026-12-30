@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/ardianryan/dapodik-bridge/internal/config"
@@ -18,7 +17,7 @@ func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// If accessed from a web browser, render the visual dashboard
-	if r.Header.Get("Accept") != "" && (r.Header.Get("Sec-Fetch-Dest") == "document" || strings.Contains(r.Header.Get("Accept"), "text/html")) {
+	if isBrowserDashboardRequest(r) {
 		s.handleDashboard(w, r)
 		return
 	}

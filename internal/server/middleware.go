@@ -27,17 +27,13 @@ func LoggingAndMetricsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 
-		clientIP := r.Header.Get("X-Forwarded-For")
-		if clientIP == "" {
-			clientIP = r.Header.Get("X-Real-IP")
+		remoteAddr := r.RemoteAddr
+		forwardedFor := r.Header.Get("X-Forwarded-For")
+		if forwardedFor == "" {
+			forwardedFor = r.Header.Get("X-Real-IP")
 		}
-		if clientIP == "" {
-			clientIP = r.RemoteAddr
-		} else {
-			// First IP in list is the original client
-			if idx := strings.Index(clientIP, ","); idx != -1 {
-				clientIP = strings.TrimSpace(clientIP[:idx])
-			}
+		if idx := strings.Index(forwardedFor, ","); idx != -1 {
+			forwardedFor = strings.TrimSpace(forwardedFor[:idx])
 		}
 
 		wrapper := &ResponseWriterWrapper{
@@ -48,8 +44,13 @@ func LoggingAndMetricsMiddleware(next http.Handler) http.Handler {
 		next.ServeHTTP(wrapper, r)
 
 		duration := time.Since(start)
-		log.Printf("[HTTP] %s %s %d %s (client: %s)",
-			r.Method, r.URL.Path, wrapper.StatusCode, duration, clientIP)
+		if forwardedFor != "" {
+			log.Printf("[HTTP] %s %s %d %s (remote: %s, forwarded: %s)",
+				r.Method, r.URL.Path, wrapper.StatusCode, duration, remoteAddr, forwardedFor)
+		} else {
+			log.Printf("[HTTP] %s %s %d %s (remote: %s)",
+				r.Method, r.URL.Path, wrapper.StatusCode, duration, remoteAddr)
+		}
 	})
 }
 
@@ -109,11 +110,18 @@ func CORSMiddleware(cfg *config.Config, next http.Handler) http.Handler {
 	})
 }
 
+// isBrowserDashboardRequest reports whether a request to "/" will render the HTML dashboard.
+func isBrowserDashboardRequest(r *http.Request) bool {
+	return r.Header.Get("Accept") != "" &&
+		(r.Header.Get("Sec-Fetch-Dest") == "document" || strings.Contains(r.Header.Get("Accept"), "text/html"))
+}
+
 // AuthMiddleware validates Bearer API key if configured
 func AuthMiddleware(cfg *config.Config, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Health check is always public so reverse proxy / load balancer health probes work
-		if r.URL.Path == "/api/v1/health" || r.URL.Path == "/" {
+		// Health check is always public so reverse proxy / load balancer health probes work.
+		// Root JSON metadata is public, but HTML dashboard on "/" requires authentication.
+		if r.URL.Path == "/api/v1/health" || (r.URL.Path == "/" && !isBrowserDashboardRequest(r)) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -124,13 +132,11 @@ func AuthMiddleware(cfg *config.Config, next http.Handler) http.Handler {
 			return
 		}
 
-		// Check Authorization header or query param
+		// Accept API key only via Authorization: Bearer header (avoid leaking secrets in URL query logs)
 		authHeader := r.Header.Get("Authorization")
 		token := ""
 		if strings.HasPrefix(authHeader, "Bearer ") {
 			token = strings.TrimPrefix(authHeader, "Bearer ")
-		} else {
-			token = r.URL.Query().Get("api_key")
 		}
 
 		if token == "" || subtle.ConstantTimeCompare([]byte(token), []byte(cfg.APIKey)) != 1 {

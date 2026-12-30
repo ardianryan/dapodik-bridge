@@ -1,6 +1,7 @@
 package server
 
 import (
+	"html"
 	"net/http"
 	"strconv"
 
@@ -90,8 +91,8 @@ func dashboardHTML(cfg *config.Config, version string) string {
           
           <div class="flex flex-wrap items-center justify-center md:justify-start gap-4 pt-2 text-xs text-slate-400 font-mono">
             <div>Port: <strong class="text-slate-200">` + strconv.Itoa(cfg.Port) + `</strong></div>
-            <div>Target DB: <strong class="text-slate-200">` + cfg.DBHost + `:` + strconv.Itoa(cfg.DBPort) + `</strong></div>
-            <div>Database: <strong class="text-slate-200">` + cfg.DBName + `</strong></div>
+            <div>Target DB: <strong class="text-slate-200">` + html.EscapeString(cfg.DBHost) + `:` + strconv.Itoa(cfg.DBPort) + `</strong></div>
+            <div>Database: <strong class="text-slate-200">` + html.EscapeString(cfg.DBName) + `</strong></div>
           </div>
         </div>
 

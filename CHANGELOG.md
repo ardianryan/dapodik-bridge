@@ -5,6 +5,28 @@ Format penulisan mengacu pada [Keep a Changelog](https://keepachangelog.com/id/1
 
 ---
 
+## [1.1.1] - 2026-12-30
+
+### Keamanan (Security)
+- **Wajib `BRIDGE_API_KEY` untuk semua host non-loopback**: Validasi startup kini menggunakan helper `isLoopbackHost()` (`localhost`, `127.0.0.1`, `::1`). Binding ke `::`, `0.0.0.0`, string kosong, atau IP LAN tanpa `BRIDGE_API_KEY` langsung ditolak.
+- **Proteksi HTML dashboard pada `/` & hapus auth lewat `?api_key=`**: Request browser (`Accept: text/html` / `Sec-Fetch-Dest: document`) ke `/` kini wajib terautentikasi saat `BRIDGE_API_KEY` aktif (metadata JSON `/` dan `/api/v1/health` tetap publik). Token hanya diterima melalui header `Authorization: Bearer <key>`.
+- **Pisahkan log `remote` dan `forwarded`**: `r.RemoteAddr` dicatat terpisah dari header `X-Forwarded-For` / `X-Real-IP` untuk mencegah pemalsuan log.
+- **HTML escaping di dashboard**: `DBHost` dan `DBName` di-escape menggunakan `html.EscapeString()`.
+- **Cegah redirect pada Push Webhook**: `http.Client` menggunakan `CheckRedirect` (`http.ErrUseLastResponse`) agar header `Authorization` / `X-Bridge-Token` tidak pernah diteruskan ke host lain.
+- **Filter schema sistem**: `GetSchemaColumns` mengecualikan `pg_catalog` dan `information_schema`.
+
+### Diubah & Ditingkatkan
+- **Pembaruan Dependensi Go**:
+  - `github.com/jackc/pgx/v5` `v5.11.0 → v5.14.1`
+  - `github.com/jackc/puddle/v2` `v2.2.2 → v2.2.4`
+  - `github.com/godbus/dbus/v5` `v5.1.0 → v5.2.4`
+  - `golang.org/x/sync` `v0.22.0 → v0.25.0`
+  - `golang.org/x/sys` `v0.48.0 → v0.51.0`
+  - `golang.org/x/text` `v0.41.0 → v0.45.0`
+- Penambahan tes regresi keamanan pada `internal/config/config_test.go` dan `internal/server/server_test.go`.
+
+---
+
 ## [1.1.0] - 2026-09-15
 
 ### Ditambahkan

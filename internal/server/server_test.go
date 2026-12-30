@@ -134,6 +134,50 @@ func TestAuthMiddleware(t *testing.T) {
 	if rrHealth.Code == http.StatusUnauthorized {
 		t.Errorf("health endpoint should not require auth, got %d", rrHealth.Code)
 	}
+
+	// 4. Query param api_key must not authenticate
+	reqQuery := httptest.NewRequest(http.MethodGet, "/api/v1/kesejahteraan?api_key=my-secret-token", nil)
+	rrQuery := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(rrQuery, reqQuery)
+
+	if rrQuery.Code != http.StatusUnauthorized {
+		t.Errorf("expected status 401 for query param api_key, got %d", rrQuery.Code)
+	}
+
+	// 5. HTML dashboard on "/" must require auth when APIKey is configured
+	reqDashRoot := httptest.NewRequest(http.MethodGet, "/", nil)
+	reqDashRoot.Header.Set("Accept", "text/html,application/xhtml+xml")
+	rrDashRoot := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(rrDashRoot, reqDashRoot)
+
+	if rrDashRoot.Code != http.StatusUnauthorized {
+		t.Errorf("expected status 401 for unauthenticated HTML dashboard on /, got %d", rrDashRoot.Code)
+	}
+
+	// 6. JSON metadata on "/" stays public
+	reqRootJSON := httptest.NewRequest(http.MethodGet, "/", nil)
+	rrRootJSON := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(rrRootJSON, reqRootJSON)
+
+	if rrRootJSON.Code != http.StatusOK {
+		t.Errorf("expected status 200 for JSON root metadata, got %d", rrRootJSON.Code)
+	}
+}
+
+func TestDashboardEscapesConfigFields(t *testing.T) {
+	cfg := &config.Config{
+		Port:   4712,
+		DBHost: `<script>alert(1)</script>`,
+		DBName: `dapodik"<b>x</b>`,
+		DBPort: 5432,
+	}
+	htmlOut := dashboardHTML(cfg, "1.1.0")
+	if strings.Contains(htmlOut, `<script>alert(1)</script>`) {
+		t.Errorf("expected DBHost to be HTML-escaped in dashboard output")
+	}
+	if strings.Contains(htmlOut, `<b>x</b>`) {
+		t.Errorf("expected DBName to be HTML-escaped in dashboard output")
+	}
 }
 
 func TestCORSOptions(t *testing.T) {

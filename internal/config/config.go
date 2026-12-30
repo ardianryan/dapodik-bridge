@@ -3,8 +3,10 @@ package config
 import (
 	"flag"
 	"fmt"
+	"net"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/joho/godotenv"
 )
@@ -36,7 +38,7 @@ const (
 	DefaultDBUser  = "postgres"
 	DefaultDBName  = "dapodik_dasmen"
 	DefaultSSLMode = "disable"
-	AppVersion     = "1.1.0"
+	AppVersion     = "1.1.1"
 )
 
 // LoadConfig loads configuration from flags, environment variables, and .env file
@@ -88,11 +90,20 @@ func LoadConfig(args []string) (*Config, error) {
 		Version:            AppVersion,
 	}
 
-	if (cfg.Host == "0.0.0.0" || cfg.Host == "") && cfg.APIKey == "" {
-		return nil, fmt.Errorf("BRIDGE_API_KEY wajib diisi jika host diatur ke 0.0.0.0 (semua antarmuka jaringan) untuk keamanan")
+	if !isLoopbackHost(cfg.Host) && cfg.APIKey == "" {
+		return nil, fmt.Errorf("BRIDGE_API_KEY wajib diisi jika host diatur ke alamat non-loopback (%q) untuk keamanan", cfg.Host)
 	}
 
 	return cfg, nil
+}
+
+func isLoopbackHost(host string) bool {
+	h := strings.TrimSpace(strings.Trim(host, "[]"))
+	if strings.EqualFold(h, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
 }
 
 func getEnvString(key, fallback string) string {

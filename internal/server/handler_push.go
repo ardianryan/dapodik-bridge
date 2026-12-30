@@ -145,7 +145,13 @@ func (s *Server) handleSyncPush(w http.ResponseWriter, r *http.Request) {
 		httpReq.Header.Set("X-School-NPSN", s.cfg.SchoolNPSN)
 	}
 
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := &http.Client{
+		Timeout: 30 * time.Second,
+		// Do not follow redirects so Authorization / X-Bridge-Token headers are never forwarded to another host.
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 	resp, err := client.Do(httpReq)
 	if err != nil {
 		log.Printf("[ERROR] Failed to execute push to %s: %v", targetURL, err)

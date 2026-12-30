@@ -63,6 +63,7 @@ func (m *DBManager) GetSchemaColumns(ctx context.Context, tableName string) ([]m
 		SELECT column_name, data_type, is_nullable
 		FROM information_schema.columns
 		WHERE table_name = $1
+		  AND table_schema NOT IN ('pg_catalog', 'information_schema')
 		ORDER BY ordinal_position;
 	`
 	rows, err := m.Pool().Query(ctx, query, tableName)

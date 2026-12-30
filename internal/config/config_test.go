@@ -87,4 +87,18 @@ func TestHost0000RequiresAPIKey(t *testing.T) {
 	if cfg.Host != "0.0.0.0" {
 		t.Errorf("expected host 0.0.0.0, got %s", cfg.Host)
 	}
+
+	// Non-loopback hosts without API key must be rejected
+	for _, host := range []string{"::", "172.16.0.170", "192.168.1.10", ""} {
+		if _, err := LoadConfig([]string{"-host=" + host, "-api-key="}); err == nil {
+			t.Errorf("expected error for non-loopback host %q without api-key, got nil", host)
+		}
+	}
+
+	// Loopback hosts without API key should succeed
+	for _, host := range []string{"127.0.0.1", "::1", "localhost"} {
+		if _, err := LoadConfig([]string{"-host=" + host, "-api-key="}); err != nil {
+			t.Errorf("unexpected error for loopback host %q without api-key: %v", host, err)
+		}
+	}
 }
