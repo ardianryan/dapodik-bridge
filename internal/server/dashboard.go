@@ -91,8 +91,8 @@ func dashboardHTML(cfg *config.Config, version string) string {
           
           <div class="flex flex-wrap items-center justify-center md:justify-start gap-4 pt-2 text-xs text-slate-400 font-mono">
             <div>Port: <strong class="text-slate-200">` + strconv.Itoa(cfg.Port) + `</strong></div>
-            <div>Target DB: <strong class="text-slate-200">` + html.EscapeString(cfg.DBHost) + `:` + strconv.Itoa(cfg.DBPort) + `</strong></div>
-            <div>Database: <strong class="text-slate-200">` + html.EscapeString(cfg.DBName) + `</strong></div>
+            <div>Target DB: <strong id="header-db-target" class="text-slate-200">` + html.EscapeString(cfg.DBHost) + `:` + strconv.Itoa(cfg.DBPort) + `</strong></div>
+            <div>Database: <strong id="header-db-name" class="text-slate-200">` + html.EscapeString(cfg.DBName) + `</strong></div>
           </div>
         </div>
 
@@ -156,6 +156,71 @@ func dashboardHTML(cfg *config.Config, version string) string {
           <p class="text-[11px] text-slate-400">Penerima bantuan</p>
         </div>
       </a>
+    </div>
+
+    <!-- Database Connection Settings -->
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-800">
+        <div>
+          <h3 class="font-semibold text-sm text-white">Pengaturan Koneksi Database</h3>
+          <p class="text-[11px] text-slate-400">Ganti port/database PostgreSQL Dapodik langsung dari sini tanpa perlu edit file <code class="font-mono text-slate-300">.env</code>.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="applyDBPreset(54532, 'dapodik_dasmen')" class="px-2.5 py-1 rounded text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-sky-400 border border-slate-700 transition-colors">
+            Preset Dapodik (54532)
+          </button>
+          <button type="button" onclick="applyDBPreset(5432, 'dapodik_dasmen')" class="px-2.5 py-1 rounded text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors">
+            Preset Default (5432)
+          </button>
+        </div>
+      </div>
+
+      <form id="db-config-form" onsubmit="saveDBConfig(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div>
+          <label for="cfg-db-host" class="block text-[11px] text-slate-400 mb-1">Host</label>
+          <input id="cfg-db-host" type="text" value="` + html.EscapeString(cfg.DBHost) + `" required
+            class="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white font-mono focus:outline-none focus:border-sky-500">
+        </div>
+        <div>
+          <label for="cfg-db-port" class="block text-[11px] text-slate-400 mb-1">Port</label>
+          <input id="cfg-db-port" type="number" min="1" max="65535" value="` + strconv.Itoa(cfg.DBPort) + `" required
+            class="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white font-mono focus:outline-none focus:border-sky-500">
+        </div>
+        <div>
+          <label for="cfg-db-name" class="block text-[11px] text-slate-400 mb-1">Nama Database</label>
+          <input id="cfg-db-name" type="text" list="db-name-options" value="` + html.EscapeString(cfg.DBName) + `" required
+            class="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white font-mono focus:outline-none focus:border-sky-500">
+          <datalist id="db-name-options">
+            <option value="dapodik_dasmen"></option>
+            <option value="pendataan"></option>
+            <option value="dapodik"></option>
+          </datalist>
+        </div>
+        <div>
+          <label for="cfg-db-user" class="block text-[11px] text-slate-400 mb-1">User</label>
+          <input id="cfg-db-user" type="text" value="` + html.EscapeString(cfg.DBUser) + `" required
+            class="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white font-mono focus:outline-none focus:border-sky-500">
+        </div>
+        <div>
+          <label for="cfg-db-pass" class="block text-[11px] text-slate-400 mb-1">Password <span class="text-slate-500">(opsional)</span></label>
+          <input id="cfg-db-pass" type="password" placeholder="Auto fallback"
+            class="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white font-mono focus:outline-none focus:border-sky-500">
+        </div>
+
+        <div class="sm:col-span-2 lg:col-span-5 flex flex-wrap items-center justify-between gap-3 pt-1">
+          <label class="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+            <input id="cfg-save-env" type="checkbox" checked class="rounded border-slate-600 bg-slate-950 text-sky-600 focus:ring-sky-500">
+            <span>Simpan permanen ke file <code class="font-mono text-slate-400">.env</code> di folder aplikasi</span>
+          </label>
+          <div class="flex items-center gap-3">
+            <span id="cfg-status-msg" class="text-xs text-slate-400"></span>
+            <button id="cfg-save-btn" type="submit"
+              class="px-4 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium transition-colors">
+              Simpan &amp; Hubungkan
+            </button>
+          </div>
+        </div>
+      </form>
     </div>
 
     <!-- Telemetry & Logs -->
@@ -258,12 +323,21 @@ func dashboardHTML(cfg *config.Config, version string) string {
         const duration = Math.round(end - start);
         const data = await res.json();
         
+        if (data.data && data.data.database_host) {
+          const targetEl = document.getElementById('header-db-target');
+          if (targetEl) targetEl.textContent = data.data.database_host;
+        }
+        if (data.data && data.data.database_name) {
+          const nameEl = document.getElementById('header-db-name');
+          if (nameEl) nameEl.textContent = data.data.database_name;
+        }
+
         if (data.data && data.data.database_up) {
           pingLabel.textContent = 'Active (' + duration + ' ms)';
           pingLabel.className = 'text-xs font-mono text-emerald-400 font-medium';
           statusPill.className = 'flex items-center gap-2 px-2.5 py-1 rounded text-xs font-medium bg-emerald-950/60 text-emerald-400 border border-emerald-800';
           statusPillText.textContent = 'Connected';
-          addLog('Healthcheck OK (' + duration + 'ms): DB connected at ' + data.data.database_host, 'success');
+          addLog('Healthcheck OK (' + duration + 'ms): DB connected at ' + data.data.database_host + ' / ' + data.data.database_name, 'success');
         } else {
           pingLabel.textContent = 'Bridge UP, DB Standby';
           pingLabel.className = 'text-xs font-mono text-amber-400 font-medium';
@@ -275,6 +349,73 @@ func dashboardHTML(cfg *config.Config, version string) string {
         pingLabel.textContent = 'Offline';
         pingLabel.className = 'text-xs font-mono text-rose-400 font-medium';
         addLog('Healthcheck request failed: ' + err.message, 'error');
+      }
+    }
+
+    function applyDBPreset(port, dbName) {
+      document.getElementById('cfg-db-port').value = port;
+      if (dbName) document.getElementById('cfg-db-name').value = dbName;
+      addLog('Preset dipilih: port ' + port + (dbName ? ', database ' + dbName : ''), 'info');
+    }
+
+    async function loadDBConfig() {
+      try {
+        const res = await fetch('/api/v1/config/db');
+        if (!res.ok) return;
+        const json = await res.json();
+        const d = json.data;
+        if (!d) return;
+        if (d.db_host) document.getElementById('cfg-db-host').value = d.db_host;
+        if (d.db_port) document.getElementById('cfg-db-port').value = d.db_port;
+        if (d.db_name) document.getElementById('cfg-db-name').value = d.db_name;
+        if (d.db_user) document.getElementById('cfg-db-user').value = d.db_user;
+      } catch (_) {}
+    }
+
+    async function saveDBConfig(e) {
+      e.preventDefault();
+      const btn = document.getElementById('cfg-save-btn');
+      const msg = document.getElementById('cfg-status-msg');
+      btn.disabled = true;
+      btn.textContent = 'Menghubungkan...';
+      msg.textContent = '';
+      msg.className = 'text-xs text-slate-400';
+
+      const payload = {
+        db_host: document.getElementById('cfg-db-host').value.trim(),
+        db_port: parseInt(document.getElementById('cfg-db-port').value, 10),
+        db_name: document.getElementById('cfg-db-name').value.trim(),
+        db_user: document.getElementById('cfg-db-user').value.trim(),
+        db_password: document.getElementById('cfg-db-pass').value,
+        save_to_env: document.getElementById('cfg-save-env').checked
+      };
+
+      try {
+        const res = await fetch('/api/v1/config/db', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const json = await res.json();
+        if (res.ok && json.success) {
+          const d = json.data || {};
+          msg.textContent = 'Terhubung ke ' + d.db_host + ':' + d.db_port + '/' + d.db_name + (d.saved_to_env ? ' (disimpan ke .env)' : '');
+          msg.className = 'text-xs text-emerald-400';
+          addLog('Database connected: ' + d.db_host + ':' + d.db_port + '/' + d.db_name, 'success');
+        } else {
+          const errText = json.error || json.message || 'Koneksi gagal';
+          msg.textContent = 'Gagal: ' + errText;
+          msg.className = 'text-xs text-rose-400';
+          addLog('DB reconnect failed: ' + errText, 'error');
+        }
+        await triggerTestHealth();
+      } catch (err) {
+        msg.textContent = 'Error: ' + err.message;
+        msg.className = 'text-xs text-rose-400';
+        addLog('Request config/db gagal: ' + err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Simpan & Hubungkan';
       }
     }
 
@@ -290,6 +431,7 @@ func dashboardHTML(cfg *config.Config, version string) string {
     }
 
     document.addEventListener('DOMContentLoaded', () => {
+      loadDBConfig();
       triggerTestHealth();
     });
   </script>

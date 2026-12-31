@@ -58,6 +58,9 @@ func (s *Server) Routes() http.Handler {
 	// Cloud Sync Push
 	mux.HandleFunc("/api/v1/sync/push", s.handleSyncPush)
 
+	// Database Connection Settings (for Dashboard GUI)
+	mux.HandleFunc("/api/v1/config/db", s.handleDBConfig)
+
 	// Wrap middleware stack: Logger -> CORS -> Auth -> Mux
 	handler := AuthMiddleware(s.cfg, mux)
 	handler = CORSMiddleware(s.cfg, handler)

@@ -38,7 +38,7 @@ const (
 	DefaultDBUser  = "postgres"
 	DefaultDBName  = "dapodik_dasmen"
 	DefaultSSLMode = "disable"
-	AppVersion     = "1.1.1"
+	AppVersion     = "1.2.0"
 )
 
 // LoadConfig loads configuration from flags, environment variables, and .env file
@@ -120,4 +120,59 @@ func getEnvInt(key string, fallback int) int {
 		}
 	}
 	return fallback
+}
+
+// SaveDBConfigToEnv updates or creates a .env file with database connection settings.
+// Existing unrelated keys in the file are preserved.
+func SaveDBConfigToEnv(path, host string, port int, user, password, dbName string) error {
+	if path == "" {
+		path = ".env"
+	}
+
+	updates := map[string]string{
+		"DB_HOST": host,
+		"DB_PORT": strconv.Itoa(port),
+		"DB_USER": user,
+		"DB_NAME": dbName,
+	}
+	if password != "" {
+		updates["DB_PASSWORD"] = password
+	}
+
+	var lines []string
+	if existing, err := os.ReadFile(path); err == nil {
+		lines = strings.Split(strings.ReplaceAll(string(existing), "\r\n", "\n"), "\n")
+	}
+
+	written := map[string]bool{}
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		eq := strings.IndexByte(trimmed, '=')
+		if eq <= 0 {
+			continue
+		}
+		key := strings.TrimSpace(trimmed[:eq])
+		if val, ok := updates[key]; ok {
+			lines[i] = key + "=" + val
+			written[key] = true
+		}
+	}
+
+	for _, key := range []string{"DB_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD", "DB_NAME"} {
+		val, ok := updates[key]
+		if !ok || written[key] {
+			continue
+		}
+		lines = append(lines, key+"="+val)
+	}
+
+	// Trim trailing blank lines then end with a single newline.
+	for len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	content := strings.Join(lines, "\n") + "\n"
+	return os.WriteFile(path, []byte(content), 0o600)
 }

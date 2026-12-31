@@ -102,3 +102,48 @@ func TestHost0000RequiresAPIKey(t *testing.T) {
 		}
 	}
 }
+
+func TestSaveDBConfigToEnv(t *testing.T) {
+	dir := t.TempDir()
+	envPath := dir + "/.env"
+
+	initial := "BRIDGE_PORT=4712\nDB_PORT=5432\n# comment\n"
+	if err := os.WriteFile(envPath, []byte(initial), 0o600); err != nil {
+		t.Fatalf("failed to seed .env: %v", err)
+	}
+
+	if err := SaveDBConfigToEnv(envPath, "127.0.0.1", 54532, "postgres", "secret", "pendataan"); err != nil {
+		t.Fatalf("SaveDBConfigToEnv failed: %v", err)
+	}
+
+	data, err := os.ReadFile(envPath)
+	if err != nil {
+		t.Fatalf("failed to read .env: %v", err)
+	}
+	content := string(data)
+	for _, expected := range []string{
+		"BRIDGE_PORT=4712",
+		"DB_HOST=127.0.0.1",
+		"DB_PORT=54532",
+		"DB_USER=postgres",
+		"DB_PASSWORD=secret",
+		"DB_NAME=pendataan",
+	} {
+		if !containsLine(content, expected) {
+			t.Errorf("expected .env to contain %q, got:\n%s", expected, content)
+		}
+	}
+}
+
+func containsLine(content, want string) bool {
+	start := 0
+	for i := 0; i <= len(content); i++ {
+		if i == len(content) || content[i] == '\n' {
+			if content[start:i] == want {
+				return true
+			}
+			start = i + 1
+		}
+	}
+	return false
+}

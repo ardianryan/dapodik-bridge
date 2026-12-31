@@ -61,14 +61,15 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	}
 
 	uptime := time.Since(s.startTime).Truncate(time.Second).String()
+	dbHost, dbPort, dbUser, dbName := s.db.ActiveTarget()
 
 	health := models.HealthStatus{
 		Status:       status,
 		BridgeUp:     true,
 		DatabaseUp:   dbUp,
-		DatabaseHost: fmt.Sprintf("%s:%d", s.cfg.DBHost, s.cfg.DBPort),
-		DatabaseName: s.db.ActiveDB(),
-		DatabaseUser: s.cfg.DBUser,
+		DatabaseHost: fmt.Sprintf("%s:%d", dbHost, dbPort),
+		DatabaseName: dbName,
+		DatabaseUser: dbUser,
 		ReadOnly:     true,
 		Uptime:       uptime,
 		Version:      config.AppVersion,
@@ -77,7 +78,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 	meta := &models.MetaInfo{
 		BridgeVer:   config.AppVersion,
-		Database:    s.db.ActiveDB(),
+		Database:    dbName,
 		ExecutionMs: time.Since(start).Milliseconds(),
 	}
 

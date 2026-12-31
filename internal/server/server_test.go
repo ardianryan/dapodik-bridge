@@ -234,3 +234,51 @@ func TestSyncPushSecurity(t *testing.T) {
 	}
 }
 
+func TestDBConfigEndpoint(t *testing.T) {
+	cfg := &config.Config{
+		Port:       4712,
+		Host:       "127.0.0.1",
+		DBHost:     "127.0.0.1",
+		DBPort:     5432,
+		DBUser:     "postgres",
+		DBPassword: "top-secret-password",
+		DBName:     "dapodik_dasmen",
+	}
+	db, _ := database.NewDBManager(t.Context(), cfg)
+	srv := NewServer(cfg, db)
+
+	// 1. GET returns current DB config without leaking password
+	reqGet := httptest.NewRequest(http.MethodGet, "/api/v1/config/db", nil)
+	rrGet := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(rrGet, reqGet)
+
+	if rrGet.Code != http.StatusOK {
+		t.Fatalf("expected status 200 on GET /api/v1/config/db, got %d", rrGet.Code)
+	}
+	if strings.Contains(rrGet.Body.String(), "top-secret-password") {
+		t.Errorf("GET /api/v1/config/db must never expose db_password")
+	}
+
+	// 2. POST rejects invalid port
+	badBody := strings.NewReader(`{"db_host":"127.0.0.1","db_port":99999,"db_user":"postgres","db_name":"pendataan"}`)
+	reqBad := httptest.NewRequest(http.MethodPost, "/api/v1/config/db", badBody)
+	reqBad.Header.Set("Content-Type", "application/json")
+	rrBad := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(rrBad, reqBad)
+
+	if rrBad.Code != http.StatusBadRequest {
+		t.Errorf("expected status 400 for invalid port, got %d", rrBad.Code)
+	}
+
+	// 3. POST rejects control characters in host
+	ctrlBody := strings.NewReader("{\"db_host\":\"127.0.0.1\\nEVIL=1\",\"db_port\":54532,\"db_user\":\"postgres\",\"db_name\":\"pendataan\"}")
+	reqCtrl := httptest.NewRequest(http.MethodPost, "/api/v1/config/db", ctrlBody)
+	reqCtrl.Header.Set("Content-Type", "application/json")
+	rrCtrl := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(rrCtrl, reqCtrl)
+
+	if rrCtrl.Code != http.StatusBadRequest {
+		t.Errorf("expected status 400 for newline injection in db_host, got %d", rrCtrl.Code)
+	}
+}
+

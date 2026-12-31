@@ -18,15 +18,23 @@ import (
 type DBManager struct {
 	pool       *pgxpool.Pool
 	cfg        *config.Config
+	activeHost string
+	activePort int
+	activeUser string
 	activePass string
 	activeDB   string
+	lastErr    string
 	mu         sync.RWMutex
 }
 
 // NewDBManager initializes connection pool with strict read-only enforcement
 func NewDBManager(ctx context.Context, cfg *config.Config) (*DBManager, error) {
 	mgr := &DBManager{
-		cfg: cfg,
+		cfg:        cfg,
+		activeHost: cfg.DBHost,
+		activePort: cfg.DBPort,
+		activeUser: cfg.DBUser,
+		activeDB:   cfg.DBName,
 	}
 
 	err := mgr.connectWithFallbacks(ctx)
@@ -38,80 +46,145 @@ func NewDBManager(ctx context.Context, cfg *config.Config) (*DBManager, error) {
 	return mgr, nil
 }
 
-// connectWithFallbacks tries the configured password, then attempts known Dapodik default passwords
+// connectWithFallbacks tries the configured target, then attempts known Dapodik default ports, databases, and passwords
 func (m *DBManager) connectWithFallbacks(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	return m.connectLocked(ctx, m.cfg.DBHost, m.cfg.DBPort, m.cfg.DBUser, m.cfg.DBPassword, m.cfg.DBName)
+}
+
+// UpdateConfigAndReconnect switches the target PostgreSQL connection settings and reconnects immediately.
+func (m *DBManager) UpdateConfigAndReconnect(ctx context.Context, host string, port int, user, password, dbName string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.cfg.DBHost = host
+	m.cfg.DBPort = port
+	m.cfg.DBUser = user
+	m.cfg.DBPassword = password
+	m.cfg.DBName = dbName
+
+	return m.connectLocked(ctx, host, port, user, password, dbName)
+}
+
+func appendUniqueString(list []string, item string) []string {
+	for _, existing := range list {
+		if existing == item {
+			return list
+		}
+	}
+	return append(list, item)
+}
+
+func appendUniqueInt(list []int, item int) []int {
+	if item <= 0 {
+		return list
+	}
+	for _, existing := range list {
+		if existing == item {
+			return list
+		}
+	}
+	return append(list, item)
+}
+
+func (m *DBManager) connectLocked(ctx context.Context, host string, port int, user, password, configuredDB string) error {
 	if m.pool != nil {
 		m.pool.Close()
 		m.pool = nil
 	}
 
-	dbNames := []string{m.cfg.DBName}
-	if m.cfg.DBName != "dapodik" {
-		dbNames = append(dbNames, "dapodik")
+	// Build candidate ports: configured port first, then standard Dapodik (54532) and PostgreSQL (5432).
+	portsToTry := appendUniqueInt(nil, port)
+	portsToTry = appendUniqueInt(portsToTry, 54532)
+	portsToTry = appendUniqueInt(portsToTry, 5432)
+
+	// Build candidate DB names: configured DB first, then common Dapodik names.
+	dbNames := appendUniqueString(nil, configuredDB)
+	for _, candidate := range []string{"dapodik_dasmen", "pendataan", "dapodik"} {
+		dbNames = appendUniqueString(dbNames, candidate)
 	}
 
 	passwordsToTry := []string{}
-	if m.cfg.DBPassword != "" {
-		passwordsToTry = append(passwordsToTry, m.cfg.DBPassword)
+	if password != "" {
+		passwordsToTry = append(passwordsToTry, password)
 	}
 	for _, p := range m.cfg.DBFallbackPass {
-		if p != m.cfg.DBPassword {
+		if p != password {
 			passwordsToTry = append(passwordsToTry, p)
 		}
 	}
 
 	var lastErr error
-	for _, dbName := range dbNames {
-		for _, pass := range passwordsToTry {
-			connStr := buildConnString(m.cfg.DBHost, m.cfg.DBPort, m.cfg.DBUser, pass, dbName, m.cfg.DBSSLMode)
-			poolCfg, err := pgxpool.ParseConfig(connStr)
-			if err != nil {
+	for _, tryPort := range portsToTry {
+		for _, dbName := range dbNames {
+			for _, pass := range passwordsToTry {
+				connStr := buildConnString(host, tryPort, user, pass, dbName, m.cfg.DBSSLMode)
+				poolCfg, err := pgxpool.ParseConfig(connStr)
+				if err != nil {
+					lastErr = err
+					continue
+				}
+
+				// Configure pool
+				poolCfg.MaxConns = 10
+				poolCfg.MinConns = 1
+				poolCfg.MaxConnLifetime = 30 * time.Minute
+				poolCfg.MaxConnIdleTime = 5 * time.Minute
+
+				// Enforce STRICT READ-ONLY on connection acquire
+				poolCfg.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+					_, err := conn.Exec(ctx, "SET default_transaction_read_only = on; SET transaction_read_only = on;")
+					return err
+				}
+
+				connectCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+				pool, err := pgxpool.NewWithConfig(connectCtx, poolCfg)
+				cancel()
+				if err != nil {
+					lastErr = err
+					continue
+				}
+
+				pingCtx, pingCancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+				err = pool.Ping(pingCtx)
+				pingCancel()
+				if err == nil {
+					// Successfully connected
+					m.pool = pool
+					m.activeHost = host
+					m.activePort = tryPort
+					m.activeUser = user
+					m.activePass = pass
+					m.activeDB = dbName
+					m.lastErr = ""
+					// Reflect discovered target so healthcheck and dashboard match the live connection.
+					m.cfg.DBHost = host
+					m.cfg.DBPort = tryPort
+					m.cfg.DBUser = user
+					m.cfg.DBName = dbName
+					log.Printf("[INFO] Connected to Dapodik PostgreSQL at %s:%d/%s (user: %s, read-only enforced)",
+						host, tryPort, dbName, user)
+					return nil
+				}
+
+				pool.Close()
 				lastErr = err
-				continue
 			}
-
-			// Configure pool
-			poolCfg.MaxConns = 10
-			poolCfg.MinConns = 1
-			poolCfg.MaxConnLifetime = 30 * time.Minute
-			poolCfg.MaxConnIdleTime = 5 * time.Minute
-
-			// Enforce STRICT READ-ONLY on connection acquire
-			poolCfg.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
-				_, err := conn.Exec(ctx, "SET default_transaction_read_only = on; SET transaction_read_only = on;")
-				return err
-			}
-
-			connectCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-			pool, err := pgxpool.NewWithConfig(connectCtx, poolCfg)
-			cancel()
-			if err != nil {
-				lastErr = err
-				continue
-			}
-
-			pingCtx, pingCancel := context.WithTimeout(ctx, 2*time.Second)
-			err = pool.Ping(pingCtx)
-			pingCancel()
-			if err == nil {
-				// Successfully connected
-				m.pool = pool
-				m.activePass = pass
-				m.activeDB = dbName
-				log.Printf("[INFO] Connected to Dapodik PostgreSQL at %s:%d/%s (user: %s, read-only enforced)",
-					m.cfg.DBHost, m.cfg.DBPort, dbName, m.cfg.DBUser)
-				return nil
-			}
-
-			pool.Close()
-			lastErr = err
 		}
 	}
 
-	return fmt.Errorf("failed to connect to Dapodik PostgreSQL after trying fallback credentials: %w", lastErr)
+	m.activeHost = host
+	m.activePort = port
+	m.activeUser = user
+	m.activeDB = configuredDB
+	if lastErr != nil {
+		m.lastErr = lastErr.Error()
+		return fmt.Errorf("failed to connect to Dapodik PostgreSQL after trying fallback ports/credentials: %w", lastErr)
+	}
+	m.lastErr = "no database connection candidates succeeded"
+	return fmt.Errorf("failed to connect to Dapodik PostgreSQL: %s", m.lastErr)
 }
 
 func buildConnString(host string, port int, user, password, dbname, sslmode string) string {
@@ -174,6 +247,36 @@ func (m *DBManager) ActiveDB() string {
 		return m.activeDB
 	}
 	return m.cfg.DBName
+}
+
+// ActiveTarget returns the active host, port, user, and database name
+func (m *DBManager) ActiveTarget() (host string, port int, user string, dbName string) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	host = m.activeHost
+	if host == "" {
+		host = m.cfg.DBHost
+	}
+	port = m.activePort
+	if port <= 0 {
+		port = m.cfg.DBPort
+	}
+	user = m.activeUser
+	if user == "" {
+		user = m.cfg.DBUser
+	}
+	dbName = m.activeDB
+	if dbName == "" {
+		dbName = m.cfg.DBName
+	}
+	return host, port, user, dbName
+}
+
+// LastError returns the most recent connection error message (without secrets)
+func (m *DBManager) LastError() string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.lastErr
 }
 
 // Close terminates the pool

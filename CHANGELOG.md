@@ -5,6 +5,20 @@ Format penulisan mengacu pada [Keep a Changelog](https://keepachangelog.com/id/1
 
 ---
 
+## [1.2.0] - 2026-12-31
+
+### Ditambahkan
+- **Pengaturan Koneksi Database di GUI Dashboard**:
+  - Menambahkan form **Pengaturan Koneksi Database** langsung di `http://localhost:4712/dashboard` untuk mengubah `Host`, `Port`, `Nama Database`, `User`, dan `Password` tanpa perlu mengedit `.env` secara manual.
+  - Tombol preset cepat **Preset Dapodik (`54532`)** dan **Preset Default (`5432`)**.
+  - Opsi **Simpan permanen ke file `.env`** (di folder aplikasi, permission `0600`) dengan mempertahankan variabel `.env` lain yang sudah ada.
+  - Endpoint REST API baru: `GET /api/v1/config/db` (tidak pernah membocorkan password) dan `POST /api/v1/config/db` (tervalidasi & dilindungi `AuthMiddleware`).
+- **Auto-Detect Port & Nama Database Dapodik**:
+  - Saat startup maupun reconnect, bridge kini otomatis mencoba port `54532` (default PostgreSQL Dapodik Windows) dan `5432`, serta nama database `dapodik_dasmen`, `pendataan`, dan `dapodik`.
+  - Healthcheck (`/api/v1/health`) dan tampilan dashboard otomatis menampilkan target host, port, dan database yang aktif.
+
+---
+
 ## [1.1.1] - 2026-12-30
 
 ### Keamanan (Security)
