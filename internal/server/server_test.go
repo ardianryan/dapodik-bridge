@@ -347,3 +347,42 @@ func TestRaporPushProxy(t *testing.T) {
 	}
 }
 
+func TestWSConfigEndpoint(t *testing.T) {
+	mockWS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"success","rows":[]}`))
+	}))
+	defer mockWS.Close()
+
+	cfg := &config.Config{
+		Port:           4712,
+		Host:           "127.0.0.1",
+		DapodikWSURL:   mockWS.URL,
+		DapodikWSToken: "super-secret-ws-token",
+		SchoolNPSN:     "20300001",
+	}
+	db, _ := database.NewDBManager(t.Context(), cfg)
+	srv := NewServer(cfg, db)
+
+	// GET must never expose the WS token
+	reqGet := httptest.NewRequest(http.MethodGet, "/api/v1/config/ws", nil)
+	rrGet := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(rrGet, reqGet)
+	if rrGet.Code != http.StatusOK {
+		t.Fatalf("expected 200 on GET /api/v1/config/ws, got %d", rrGet.Code)
+	}
+	if strings.Contains(rrGet.Body.String(), "super-secret-ws-token") {
+		t.Errorf("GET /api/v1/config/ws must never leak dapodik_ws_token")
+	}
+
+	// POST rejects invalid URL scheme
+	badBody := strings.NewReader(`{"dapodik_ws_url":"file:///etc/passwd","school_npsn":"20300001","save_to_env":false}`)
+	reqBad := httptest.NewRequest(http.MethodPost, "/api/v1/config/ws", badBody)
+	reqBad.Header.Set("Content-Type", "application/json")
+	rrBad := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(rrBad, reqBad)
+	if rrBad.Code != http.StatusBadRequest {
+		t.Errorf("expected 400 for invalid ws url scheme, got %d", rrBad.Code)
+	}
+}
+

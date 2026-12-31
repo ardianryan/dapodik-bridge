@@ -5,6 +5,16 @@ Format penulisan mengacu pada [Keep a Changelog](https://keepachangelog.com/id/1
 
 ---
 
+## [1.4.0] - 2026-12-31
+
+### Ditambahkan
+- **Form Pengaturan WebService Resmi (`5774`) di Dashboard GUI**:
+  - Konfigurasi `DAPODIK_WS_URL`, `SCHOOL_NPSN`, dan `DAPODIK_WS_TOKEN` langsung dari `http://localhost:4712/dashboard` lengkap dengan tombol **Simpan & Tes 5774**.
+  - Endpoint REST API `GET /api/v1/config/ws` (tidak pernah membocorkan token) dan `POST /api/v1/config/ws` (validasi URL http/https, kontrol karakter, & simpan opsional ke `.env` permission `0600`).
+- Pembaruan `README.md` dengan panduan WebService resmi `5774` dan proxy batch `POST /api/v1/rapor/push`.
+
+---
+
 ## [1.3.0] - 2026-12-31
 
 ### Ditambahkan

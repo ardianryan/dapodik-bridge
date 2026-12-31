@@ -58,8 +58,9 @@ func (s *Server) Routes() http.Handler {
 	// Cloud Sync Push
 	mux.HandleFunc("/api/v1/sync/push", s.handleSyncPush)
 
-	// Database Connection Settings (for Dashboard GUI)
+	// Database & WebService 5774 Connection Settings (for Dashboard GUI)
 	mux.HandleFunc("/api/v1/config/db", s.handleDBConfig)
+	mux.HandleFunc("/api/v1/config/ws", s.handleWSConfig)
 
 	// Fast Batched e-Rapor Proxy (single BRIDGE_API_KEY -> official Dapodik WS 5774)
 	mux.HandleFunc("/api/v1/rapor/push", s.handleRaporPush)

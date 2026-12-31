@@ -301,6 +301,34 @@ Memungkinkan pengembang web sekolah mengecek langsung tabel dan kolom apa saja y
 ### 9. Sinkronisasi Push ke Cloud Web Sekolah (`POST /api/v1/sync/push`)
 Memicu daemon bridge untuk mengemas data lokal Dapodik dan mengirimkannya via HTTP POST (Webhook) ke server web sekolah pusat di internet.
 
+---
+
+### 10. Proxy Batch e-Rapor Resmi (`POST /api/v1/rapor/push`) — *Direkomendasikan*
+Gunakan jalur resmi WebService Dapodik (`127.0.0.1:5774`) tanpa memerlukan password database PostgreSQL. Client eksternal cukup memakai **1 kunci API (`BRIDGE_API_KEY`)**, sementara `DAPODIK_WS_TOKEN` disimpan aman di sisi server bridge (dapat diatur langsung lewat **Dashboard GUI** atau `.env`).
+
+- Allowlist ketat: hanya mengizinkan `postNilai` (otomatis `table=rapor`) dan `postMatevRapor`.
+- Mendukung batching (`chunk_size`, default `50`, maks `200`), `concurrency` (default `2`, maks `4`), HTTP keep-alive pooling, dan auto-retry.
+
+```bash
+curl -X POST "http://127.0.0.1:4712/api/v1/rapor/push" \
+  -H "Authorization: Bearer KUNCI_BRIDGE_ANDA" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "endpoint": "postNilai",
+    "semester_id": "20261",
+    "chunk_size": 50,
+    "concurrency": 2,
+    "rows": [{...}]
+  }'
+```
+
+* **Konfigurasi cepat via GUI**: Buka `http://localhost:4712/dashboard` → panel **Pengaturan WebService Resmi Dapodik (Port 5774)** → isi URL, NPSN, Token → **Simpan & Tes 5774**.
+* **Konfigurasi via `.env` / CLI**:
+  - `DAPODIK_WS_URL` / `-ws-url` (default `http://127.0.0.1:5774/WebService`)
+  - `DAPODIK_WS_TOKEN` / `-ws-token`
+  - `SCHOOL_NPSN` / `-npsn`
+  - `BRIDGE_API_KEY` / `-api-key`
+
 * **Query Parameters / Body JSON**:
   * `type`: Jenis data yang dikirim (`welfare`, `rapor`, `siswa`, `gtk`).
   * `target_url`: URL webhook penerima (opsional jika sudah diatur di `.env`).

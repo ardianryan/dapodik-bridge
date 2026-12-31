@@ -41,7 +41,7 @@ const (
 	DefaultDBName       = "dapodik_dasmen"
 	DefaultSSLMode      = "disable"
 	DefaultDapodikWSURL = "http://127.0.0.1:5774/WebService"
-	AppVersion          = "1.3.0"
+	AppVersion          = "1.4.0"
 )
 
 // LoadConfig loads configuration from flags, environment variables, and .env file
@@ -146,6 +146,28 @@ func SaveDBConfigToEnv(path, host string, port int, user, password, dbName strin
 		updates["DB_PASSWORD"] = password
 	}
 
+	return saveEnvUpdates(path, updates, []string{"DB_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD", "DB_NAME"})
+}
+
+// SaveWSConfigToEnv updates or creates a .env file with official Dapodik WebService proxy settings.
+// Existing unrelated keys in the file are preserved.
+func SaveWSConfigToEnv(path, wsURL, wsToken, npsn string) error {
+	if path == "" {
+		path = ".env"
+	}
+
+	updates := map[string]string{
+		"DAPODIK_WS_URL": wsURL,
+		"SCHOOL_NPSN":    npsn,
+	}
+	if wsToken != "" {
+		updates["DAPODIK_WS_TOKEN"] = wsToken
+	}
+
+	return saveEnvUpdates(path, updates, []string{"DAPODIK_WS_URL", "DAPODIK_WS_TOKEN", "SCHOOL_NPSN"})
+}
+
+func saveEnvUpdates(path string, updates map[string]string, orderedKeys []string) error {
 	var lines []string
 	if existing, err := os.ReadFile(path); err == nil {
 		lines = strings.Split(strings.ReplaceAll(string(existing), "\r\n", "\n"), "\n")
@@ -168,7 +190,7 @@ func SaveDBConfigToEnv(path, host string, port int, user, password, dbName strin
 		}
 	}
 
-	for _, key := range []string{"DB_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD", "DB_NAME"} {
+	for _, key := range orderedKeys {
 		val, ok := updates[key]
 		if !ok || written[key] {
 			continue

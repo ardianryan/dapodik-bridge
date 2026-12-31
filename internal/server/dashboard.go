@@ -158,6 +158,51 @@ func dashboardHTML(cfg *config.Config, version string) string {
       </a>
     </div>
 
+    <!-- Official Dapodik WebService (5774) Proxy Settings -->
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-800">
+        <div>
+          <h3 class="font-semibold text-sm text-white">Pengaturan WebService Resmi Dapodik (Port 5774)</h3>
+          <p class="text-[11px] text-slate-400">Disarankan untuk proxy batch e-Rapor (<code class="font-mono text-slate-300">POST /api/v1/rapor/push</code>) tanpa butuh password database PostgreSQL.</p>
+        </div>
+        <span id="ws-token-badge" class="px-2.5 py-1 rounded text-[11px] font-medium bg-slate-800 text-slate-300 border border-slate-700">
+          Token: Memeriksa...
+        </span>
+      </div>
+
+      <form id="ws-config-form" onsubmit="saveWSConfig(event)" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <label for="cfg-ws-url" class="block text-[11px] text-slate-400 mb-1">WebService URL</label>
+          <input id="cfg-ws-url" type="url" value="` + html.EscapeString(cfg.DapodikWSURL) + `" placeholder="http://127.0.0.1:5774/WebService" required
+            class="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white font-mono focus:outline-none focus:border-sky-500">
+        </div>
+        <div>
+          <label for="cfg-ws-npsn" class="block text-[11px] text-slate-400 mb-1">NPSN Sekolah</label>
+          <input id="cfg-ws-npsn" type="text" value="` + html.EscapeString(cfg.SchoolNPSN) + `" placeholder="20300001" required
+            class="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white font-mono focus:outline-none focus:border-sky-500">
+        </div>
+        <div>
+          <label for="cfg-ws-token" class="block text-[11px] text-slate-400 mb-1">Token WebService <span class="text-slate-500">(kosongkan jika tidak diganti)</span></label>
+          <input id="cfg-ws-token" type="password" placeholder="Token dari Pengaturan WebService"
+            class="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white font-mono focus:outline-none focus:border-sky-500">
+        </div>
+
+        <div class="sm:col-span-3 flex flex-wrap items-center justify-between gap-3 pt-1">
+          <label class="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+            <input id="cfg-ws-save-env" type="checkbox" checked class="rounded border-slate-600 bg-slate-950 text-sky-600 focus:ring-sky-500">
+            <span>Simpan permanen ke file <code class="font-mono text-slate-400">.env</code> di folder aplikasi</span>
+          </label>
+          <div class="flex items-center gap-3">
+            <span id="cfg-ws-status-msg" class="text-xs text-slate-400"></span>
+            <button id="cfg-ws-save-btn" type="submit"
+              class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition-colors">
+              Simpan &amp; Tes 5774
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+
     <!-- Database Connection Settings -->
     <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-800">
@@ -430,7 +475,81 @@ func dashboardHTML(cfg *config.Config, version string) string {
       }
     }
 
+    async function loadWSConfig() {
+      try {
+        const res = await fetch('/api/v1/config/ws');
+        if (!res.ok) return;
+        const json = await res.json();
+        const d = json.data;
+        if (!d) return;
+        if (d.dapodik_ws_url) document.getElementById('cfg-ws-url').value = d.dapodik_ws_url;
+        if (d.school_npsn) document.getElementById('cfg-ws-npsn').value = d.school_npsn;
+        const badge = document.getElementById('ws-token-badge');
+        if (badge) {
+          badge.textContent = d.token_configured ? 'Token: Terpasang' : 'Token: Belum diatur';
+          badge.className = d.token_configured
+            ? 'px-2.5 py-1 rounded text-[11px] font-medium bg-emerald-950/60 text-emerald-400 border border-emerald-800'
+            : 'px-2.5 py-1 rounded text-[11px] font-medium bg-amber-950/60 text-amber-400 border border-amber-800';
+        }
+      } catch (_) {}
+    }
+
+    async function saveWSConfig(e) {
+      e.preventDefault();
+      const btn = document.getElementById('cfg-ws-save-btn');
+      const msg = document.getElementById('cfg-ws-status-msg');
+      btn.disabled = true;
+      btn.textContent = 'Menguji 5774...';
+      msg.textContent = '';
+      msg.className = 'text-xs text-slate-400';
+
+      const payload = {
+        dapodik_ws_url: document.getElementById('cfg-ws-url').value.trim(),
+        school_npsn: document.getElementById('cfg-ws-npsn').value.trim(),
+        dapodik_ws_token: document.getElementById('cfg-ws-token').value.trim(),
+        save_to_env: document.getElementById('cfg-ws-save-env').checked
+      };
+
+      try {
+        const res = await fetch('/api/v1/config/ws', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const json = await res.json();
+        if (res.ok && json.success) {
+          const d = json.data || {};
+          document.getElementById('cfg-ws-token').value = '';
+          if (d.webservice_up) {
+            msg.textContent = 'WebService 5774 terhubung OK' + (d.saved_to_env ? ' (disimpan ke .env)' : '');
+            msg.className = 'text-xs text-emerald-400';
+            addLog('WebService 5774 connected OK (NPSN ' + d.school_npsn + ')', 'success');
+          } else if (d.webservice_error) {
+            msg.textContent = 'Tersimpan, namun tes 5774 gagal: ' + d.webservice_error;
+            msg.className = 'text-xs text-amber-400';
+            addLog('WebService 5774 test warning: ' + d.webservice_error, 'warn');
+          } else {
+            msg.textContent = 'Konfigurasi tersimpan' + (d.saved_to_env ? ' ke .env' : '');
+            msg.className = 'text-xs text-emerald-400';
+          }
+          await loadWSConfig();
+        } else {
+          const errText = json.error || json.message || 'Gagal menyimpan';
+          msg.textContent = 'Gagal: ' + errText;
+          msg.className = 'text-xs text-rose-400';
+          addLog('Save WS config failed: ' + errText, 'error');
+        }
+      } catch (err) {
+        msg.textContent = 'Error: ' + err.message;
+        msg.className = 'text-xs text-rose-400';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Simpan & Tes 5774';
+      }
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
+      loadWSConfig();
       loadDBConfig();
       triggerTestHealth();
     });
