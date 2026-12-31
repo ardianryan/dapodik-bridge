@@ -5,6 +5,18 @@ Format penulisan mengacu pada [Keep a Changelog](https://keepachangelog.com/id/1
 
 ---
 
+## [1.3.0] - 2026-12-31
+
+### Ditambahkan
+- **Fast Batched e-Rapor Proxy (`POST /api/v1/rapor/push`)**:
+  - Satu kunci API (`BRIDGE_API_KEY`) sebagai proxy aman ke WebService resmi Dapodik (`DAPODIK_WS_URL`, default `http://127.0.0.1:5774/WebService`) dengan token WS tersimpan di sisi server (`DAPODIK_WS_TOKEN`).
+  - Allowlist ketat: hanya mengizinkan endpoint `postNilai` (default `table=rapor`) dan `postMatevRapor` sehingga tabel identitas tidak pernah tersentuh.
+  - Pengiriman lebih cepat dengan HTTP keep-alive connection pooling, batch chunking (`chunk_size`, default 50, maks 200), bounded concurrency (`concurrency`, default 2, maks 4), dan auto-retry untuk error sementara (5xx / 429 / timeout).
+  - Menolak redirect HTTP (`http.ErrUseLastResponse`) agar `DAPODIK_WS_TOKEN` tidak pernah bocor ke host lain.
+- Flag CLI dan env baru: `-ws-url` / `DAPODIK_WS_URL` dan `-ws-token` / `DAPODIK_WS_TOKEN`.
+
+---
+
 ## [1.2.0] - 2026-12-31
 
 ### Ditambahkan

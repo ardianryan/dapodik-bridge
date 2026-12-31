@@ -61,6 +61,9 @@ func (s *Server) Routes() http.Handler {
 	// Database Connection Settings (for Dashboard GUI)
 	mux.HandleFunc("/api/v1/config/db", s.handleDBConfig)
 
+	// Fast Batched e-Rapor Proxy (single BRIDGE_API_KEY -> official Dapodik WS 5774)
+	mux.HandleFunc("/api/v1/rapor/push", s.handleRaporPush)
+
 	// Wrap middleware stack: Logger -> CORS -> Auth -> Mux
 	handler := AuthMiddleware(s.cfg, mux)
 	handler = CORSMiddleware(s.cfg, handler)

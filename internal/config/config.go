@@ -23,22 +23,25 @@ type Config struct {
 	DBSSLMode       string   `json:"db_sslmode"`
 	DBFallbackPass  []string `json:"-"`
 	APIKey          string   `json:"-"`
-	PushTargetURL   string   `json:"push_target_url"`
-	PushSecretToken string   `json:"-"`
-	SchoolNPSN      string   `json:"school_npsn"`
+	PushTargetURL      string   `json:"push_target_url"`
+	PushSecretToken    string   `json:"-"`
+	DapodikWSURL       string   `json:"dapodik_ws_url,omitempty"`
+	DapodikWSToken     string   `json:"-"`
+	SchoolNPSN         string   `json:"school_npsn"`
 	CORSAllowedOrigins string   `json:"cors_allowed_origins,omitempty"`
 	Version            string   `json:"version"`
 }
 
 const (
-	DefaultPort    = 4712
-	DefaultHost    = "127.0.0.1"
-	DefaultDBHost  = "127.0.0.1"
-	DefaultDBPort  = 5432
-	DefaultDBUser  = "postgres"
-	DefaultDBName  = "dapodik_dasmen"
-	DefaultSSLMode = "disable"
-	AppVersion     = "1.2.0"
+	DefaultPort         = 4712
+	DefaultHost         = "127.0.0.1"
+	DefaultDBHost       = "127.0.0.1"
+	DefaultDBPort       = 5432
+	DefaultDBUser       = "postgres"
+	DefaultDBName       = "dapodik_dasmen"
+	DefaultSSLMode      = "disable"
+	DefaultDapodikWSURL = "http://127.0.0.1:5774/WebService"
+	AppVersion          = "1.3.0"
 )
 
 // LoadConfig loads configuration from flags, environment variables, and .env file
@@ -60,6 +63,8 @@ func LoadConfig(args []string) (*Config, error) {
 		apiKeyFlag      = fs.String("api-key", getEnvString("BRIDGE_API_KEY", ""), "Bearer API key required for incoming requests (optional on localhost, required on 0.0.0.0)")
 		pushURLFlag     = fs.String("push-url", getEnvString("PUSH_TARGET_URL", ""), "Target school cloud webhook URL")
 		pushSecretFlag  = fs.String("push-secret", getEnvString("PUSH_SECRET_TOKEN", ""), "Secret token sent to push target")
+		wsURLFlag       = fs.String("ws-url", getEnvString("DAPODIK_WS_URL", DefaultDapodikWSURL), "Official Dapodik WebService base URL for rapor proxy")
+		wsTokenFlag     = fs.String("ws-token", getEnvString("DAPODIK_WS_TOKEN", ""), "Official Dapodik WebService Bearer token (kept server-side for proxy)")
 		npsnFlag        = fs.String("npsn", getEnvString("SCHOOL_NPSN", ""), "School NPSN identifier")
 		envFileFlag     = fs.String("env-file", "", "Custom path to .env file")
 	)
@@ -86,6 +91,8 @@ func LoadConfig(args []string) (*Config, error) {
 		APIKey:             *apiKeyFlag,
 		PushTargetURL:      *pushURLFlag,
 		PushSecretToken:    *pushSecretFlag,
+		DapodikWSURL:       strings.TrimRight(*wsURLFlag, "/"),
+		DapodikWSToken:     *wsTokenFlag,
 		SchoolNPSN:         *npsnFlag,
 		Version:            AppVersion,
 	}

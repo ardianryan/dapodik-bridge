@@ -282,3 +282,68 @@ func TestDBConfigEndpoint(t *testing.T) {
 	}
 }
 
+func TestRaporPushProxy(t *testing.T) {
+	var receivedCalls int
+	var receivedAuth string
+	var receivedTable string
+
+	mockWS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedCalls++
+		receivedAuth = r.Header.Get("Authorization")
+		receivedTable = r.URL.Query().Get("table")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"success"}`))
+	}))
+	defer mockWS.Close()
+
+	cfg := &config.Config{
+		Port:           4712,
+		Host:           "127.0.0.1",
+		APIKey:         "single-bridge-key",
+		DapodikWSURL:   mockWS.URL,
+		DapodikWSToken: "server-side-ws-token",
+		SchoolNPSN:     "20300001",
+	}
+	db, _ := database.NewDBManager(t.Context(), cfg)
+	srv := NewServer(cfg, db)
+
+	// 1. Rejects request without bridge API key
+	reqUnauth := httptest.NewRequest(http.MethodPost, "/api/v1/rapor/push", strings.NewReader(`{"rows":[{"nilai":90}]}`))
+	rrUnauth := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(rrUnauth, reqUnauth)
+	if rrUnauth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without bridge API key, got %d", rrUnauth.Code)
+	}
+
+	// 2. Rejects non-rapor endpoints (identity protection allowlist)
+	reqBlocked := httptest.NewRequest(http.MethodPost, "/api/v1/rapor/push", strings.NewReader(`{"endpoint":"postPesertaDidik","rows":[{"nama":"X"}]}`))
+	reqBlocked.Header.Set("Authorization", "Bearer single-bridge-key")
+	rrBlocked := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(rrBlocked, reqBlocked)
+	if rrBlocked.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for disallowed endpoint, got %d", rrBlocked.Code)
+	}
+
+	// 3. Chunks 5 rows with chunk_size=2 into 3 requests using server-side WS token
+	payload := `{"endpoint":"postNilai","semester_id":"20261","chunk_size":2,"concurrency":2,"rows":[{"n":1},{"n":2},{"n":3},{"n":4},{"n":5}]}`
+	reqOK := httptest.NewRequest(http.MethodPost, "/api/v1/rapor/push", strings.NewReader(payload))
+	reqOK.Header.Set("Authorization", "Bearer single-bridge-key")
+	reqOK.Header.Set("Content-Type", "application/json")
+	rrOK := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(rrOK, reqOK)
+
+	if rrOK.Code != http.StatusOK {
+		t.Fatalf("expected 200 on batched rapor push, got %d: %s", rrOK.Code, rrOK.Body.String())
+	}
+	if receivedCalls != 3 {
+		t.Errorf("expected 3 chunked calls, got %d", receivedCalls)
+	}
+	if receivedAuth != "Bearer server-side-ws-token" {
+		t.Errorf("expected server-side WS token header, got %q", receivedAuth)
+	}
+	if receivedTable != "rapor" {
+		t.Errorf("expected table=rapor query param, got %q", receivedTable)
+	}
+}
+
